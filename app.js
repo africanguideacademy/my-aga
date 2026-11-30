@@ -30,11 +30,22 @@
     } catch (e) { return { ok: false, error: 'Could not reach the Academy system. Check your internet connection and try again.' }; }
   }
   // A remembered device gets a fresh session when the old one runs out
-  async function resume() {
+  // withMe: the server sends the profile back in the same call (one round trip when the page opens)
+  async function resume(withMe) {
     const key = keep.get('myaga_device'); if (!key) return false;
-    const r = await api({ portal: 'resume', deviceToken: key });
-    if (r && r.ok) { state.token = r.token; store.set('myaga_token', r.token); return true; }
-    keep.set('myaga_device', null); return false;
+    const r = await api(Object.assign({ portal: 'resume', deviceToken: key }, withMe ? { withMe: true } : {}));
+    if (r && r.ok) { state.token = r.token; store.set('myaga_token', r.token); return r; }
+    if (r && r.error && !/reach the Academy/.test(r.error)) { keep.set('myaga_device', null); keep.set(CACHE_KEY, null); }
+    return false;
+  }
+  // A remembered phone keeps a copy of the student's last page, so My AGA opens at once and refreshes behind it.
+  // (Only with "keep me logged in"; logging out deletes it.)
+  const CACHE_KEY = 'myaga_cache';
+  const cacheMe = me => { if (keep.get('myaga_device') && me && me.ok) { try { keep.set(CACHE_KEY, JSON.stringify({ at: Date.now(), me })); } catch (e) { } } };
+  const cachedMe = () => { try { const c = JSON.parse(keep.get(CACHE_KEY) || 'null'); return c && c.me && c.me.student ? c : null; } catch (e) { return null; } };
+  function spinner() {
+    $app.innerHTML = '<div class="loading"><div class="spinner"></div><p class="slow-note" id="slow-note" hidden>Connecting to the Academy… this can take up to a minute at busy times.</p></div>';
+    setTimeout(() => { const n = document.getElementById('slow-note'); if (n) n.hidden = false; }, 6000);
   }
   async function authed(payload) {
     let r = await api(Object.assign({ token: state.token }, payload));
@@ -137,21 +148,29 @@
 
   function logout(expired) {
     if (state.token && !expired) api({ portal: 'logout', token: state.token, deviceToken: keep.get('myaga_device') || '' });
-    if (!expired) keep.set('myaga_device', null);   // logging out forgets this device
+    if (!expired) { keep.set('myaga_device', null); keep.set(CACHE_KEY, null); }   // logging out forgets this device and its saved page
     state.token = ''; state.me = null; state.docs = null; store.set('myaga_token', '');
     viewLogin(expired ? 'Your session has ended. Please log in again.' : '');
   }
 
   // ---------- data ----------
-  async function load() {
-    $app.innerHTML = '<div class="loading"><div class="spinner"></div></div>';
-    const r = await authed({ portal: 'me' });
-    if (!r.ok) { if (!r.expired) viewLogin(r.error); return; }
-    state.me = r;
-    if (r.mustChangePin) return viewChangePin(true);
+  function showMe(r, stale) {
+    state.me = r; state.stale = !!stale;
     document.getElementById('logout-btn').hidden = false;
     document.getElementById('top-name').textContent = r.student.firstNames + ' ' + r.student.surname;
     render();
+  }
+  async function load(prefetched) {
+    if (!prefetched && !state.me) spinner();
+    const r = prefetched || await authed({ portal: 'me' });
+    if (!r.ok) {
+      if (state.stale && !r.expired) { toast('Could not refresh your page. Showing what was saved on this phone.', true); return; }
+      if (!r.expired) viewLogin(r.error); return;
+    }
+    if (r.mustChangePin) return viewChangePin(true);
+    cacheMe(r);
+    showMe(r, false);
+    authed({ portal: 'pocketGuide' }).then(p => { state.pg = p && p.ok ? p : null; if (state.tab === 'overview') render(); });
     authed({ portal: 'docs' }).then(d => { state.docs = d.ok ? d.docs : []; if (state.tab === 'details') render(); });
     // notes load quietly for the open-goals count; never redraw a tab the student may be typing in
     authed({ portal: 'notes' }).then(r => { if (state.notes == null) state.notes = r && r.ok ? r.notes : null; if (state.tab === 'overview' || state.tab === 'progress') render(); });
@@ -335,6 +354,23 @@
     if (bks.some(b => b.status === 'Deposit paid' || b.status === 'Paid in full')) return true;
     return !bks.length && (state.me.student.coursesData || []).length > 0;
   }
+  // The student's Pocket Guide progress (from "Submit my progress" and live sightings in the app).
+  // Students who use the app without a My AGA page are never shown anywhere; nothing changes for them.
+  function pgProgress() {
+    const p = state.pg;
+    if (!p) return '<p class="hint">Quizzes, the manual and exam practice, all in the AGA Pocket Guide.</p>';
+    if (!p.linked) return `<p class="hint">Quizzes, the manual and exam practice, all in the AGA Pocket Guide. To see your progress here, open the Pocket Guide, go to <b>Progress</b> and tap <b>Submit my progress</b> with your Omang / passport number (the same one as on your profile).</p>`;
+    const st = p.study, tile = (v, l) => `<div class="pg-t"><b>${esc(v)}</b><span>${esc(l)}</span></div>`;
+    const lists = st ? st.lists.slice().sort((a, b) => b.practised - a.practised).slice(0, 8) : [];
+    return `<p class="hint">Your study in the Pocket Guide${st && st.lastSub ? ` · last sent ${esc(fmtDate(st.lastSub))}` : ''}. Send your latest with <b>Submit my progress</b> in the app.</p>
+      <div class="pg-tiles">${tile(st ? st.points : 0, 'points')}${tile(st ? st.mastered : 0, 'mastered')}${tile(st ? st.accuracy + '%' : '–', 'correct')}${tile(p.sightings.species, 'species seen')}</div>
+      ${lists.length ? '<div class="bars">' + lists.map(l => { const pr = Math.round(100 * l.practised / (l.total || 1)), ms = Math.round(100 * l.mastered / (l.total || 1));
+        return `<div class="bar-row" title="${l.practised} of ${l.total} practised, ${l.mastered} mastered (3 right in a row)"><span class="lbl">${esc(l.title)}</span><span class="val">${l.practised}/${l.total}</span>
+          <div class="bar pg-bar"><i class="pr" style="width:${pr}%"></i><i class="ms" style="width:${ms}%"></i></div></div>`; }).join('') + '</div>' +
+        '<p class="hint" style="margin:6px 0 0"><span class="pg-key pr"></span> practised <span class="pg-key ms"></span> mastered (3 right in a row)</p>' : ''}
+      ${p.exams.length ? `<h3>Exam practice</h3><ul class="pg-list">${p.exams.slice(0, 3).map(x => `<li><span>${esc(fmtDate(x.date))}</span><b>${esc(x.score || (x.correct + '/' + x.n))}</b></li>`).join('')}</ul>` : ''}
+      ${p.sightings.count ? `<h3>Sightings · ${p.sightings.count} logged</h3><p class="pg-sight">${p.sightings.recent.slice(0, 6).map(x => esc(x.name)).join(' · ')}</p>` : ''}`;
+  }
   function tabOverview(s, recs, courses, notes) {
     const latestNote = notes[0];
     const wbs = state.workbooks, wbCard = wbs && window.MyAgaWorkbook ? window.MyAgaWorkbook.card(wbs.workbooks, wbs.locked, wbs.message) : '';
@@ -348,8 +384,8 @@
           : '<p class="hint">No courses recorded yet.</p>'}</div>
       <div class="card"><h2>${IC.chat} Latest from your trainer</h2>
         ${latestNote ? noteHtml(latestNote, true) + `<div class="form-actions"><button class="btn" data-go="progress">${notes.length > 1 ? 'See all ' + notes.length + ' notes in My progress' : 'See My progress'}</button></div>` : '<p class="hint">No trainer notes yet.</p>'}</div>
-      ${unlocked() ? `<div class="card full"><h2>${IC.book} Study tools</h2>
-        <p class="hint">Quizzes, the manual and exam practice, all in the AGA Pocket Guide.</p>
+      ${unlocked() ? `<div class="card full"><h2>${IC.book} Pocket Guide</h2>
+        ${pgProgress()}
         <div class="form-actions" style="margin-top:0">
           <a class="btn btn-primary" href="${esc(CFG.POCKET_GUIDE)}" target="_blank" rel="noopener">Open Pocket Guide</a>
           <a class="btn" href="${esc(CFG.POCKET_GUIDE)}#/exam" target="_blank" rel="noopener">Exam practice</a>
@@ -708,7 +744,14 @@
     }
     if (state.me && /^#\/?$/.test(location.hash)) { state.tab = 'overview'; render(); authed({ portal: 'workbooks' }).then(w => { state.workbooks = w && w.ok ? w : null; if (state.tab === 'overview' && !location.hash.startsWith('#/wb')) render(); }); return; }
     if (state.token) return load();
-    resume().then(ok => ok ? load() : viewLogin());
+    // remembered phone: show the last saved page straight away, then refresh it in one call
+    const c = keep.get('myaga_device') ? cachedMe() : null;
+    if (c) showMe(c.me, true); else spinner();
+    resume(true).then(r => {
+      if (r) return load(r.me || null);
+      if (c && keep.get('myaga_device')) { toast('Could not reach the Academy. Showing what was saved on this phone.', true); return; }
+      state.me = null; viewLogin();
+    });
   }
   window.addEventListener('hashchange', route);
   route();

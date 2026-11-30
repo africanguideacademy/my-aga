@@ -87,6 +87,9 @@
         case 'me': return { ok: true, student: JSON.parse(JSON.stringify(student)), bookings: JSON.parse(JSON.stringify(bookings)), editable: Object.keys(student).filter(k => ['nickname', 'gender', 'nationality', 'omangPassport', 'passportExpiry', 'dateOfBirth', 'placeOfBirth', 'cellNumber', 'email', 'employerPrivate', 'highestEducation', 'firstAidCert', 'driversLicence', 'bqaNo', 'fgasaNo'].includes(k)),
           docTypes: ['Proof of payment', 'Passport / Omang copy', 'First Aid certificate', 'Drivers licence', 'Highest education certificate', 'CV', 'FGASA / BQA document', 'Other'] };
         case 'docs': return { ok: true, docs };
+        case 'pocketGuide': return { ok: true, linked: true, appUrl: '', study: { points: 361, mastered: 11, practised: 328, accuracy: 85, answers: 444, lastSub: '2026-11-27',
+          lists: [{ title: 'Birds - Intermediate', practised: 92, total: 92, mastered: 8 }, { title: 'Guiding Principles - manual', practised: 71, total: 71, mastered: 0 }, { title: 'Birds - Botswana', practised: 57, total: 327, mastered: 0 }, { title: 'Reptiles', practised: 53, total: 53, mastered: 0 }] },
+          exams: [{ date: '2026-11-26', n: 40, correct: 31, score: '78%' }], sightings: { count: 12, species: 9, recent: [{ name: 'Lion' }, { name: 'Lilac-breasted Roller' }, { name: 'Red Lechwe' }] }, photos: [] };
         case 'materials': return bookings.some(b => b.status === 'Deposit paid' || b.status === 'Paid in full')
           ? { ok: true, locked: false, materials: [{ group: 'Nature Guide', name: 'AGA Nature Guide Manual (7th edition)', url: '#' }, { group: 'Nature Guide', name: 'Workbook - Birds', url: '#' }] }
           : { ok: true, locked: true, message: 'Your course manual, workbooks and apps open here once your deposit has been received.' };
