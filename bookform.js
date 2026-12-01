@@ -101,7 +101,7 @@
           ${txt('dietary', 'Dietary requirements', { ph: 'e.g. vegetarian, vegan, none' })}${txt('foodAllergies', 'Food allergies', { ph: 'None' })}
           <p class="hint wide" style="margin:0">Students may not change to vegetarian/vegan once on course: tell us now so we can cater. Drinks are for your own account (buy them in Maun on arrival).</p>
           ${radios('helicopter', 'Optional helicopter transfer into/out of camp (3 passengers)', ['Interested, even if solo', 'Interested if at least 1 other passenger', 'Interested only if 2 other passengers', 'Not interested'], { wide: true })}
-          ${yn('insurance', 'Insurance against AGA training equipment (EUR 20 per week)?', { wide: true })}
+          ${yn('insurance', 'Insurance against AGA training equipment (EUR 20 per week, or P 250 per week on SADC rates)?', { wide: true })}
         `)}
         ${section('7. Qualifications and memberships', `
           ${txt('bqaQualifications', 'Existing BQA qualifications', { hint: '(level, if any)' })}${yn('bqaMember', 'Are you a BQA member?')}
