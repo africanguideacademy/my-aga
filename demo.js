@@ -84,7 +84,10 @@
         case 'respondBooking': { const b = bookings.find(x => x.bookingId === p.bookingId); if (!b) return { ok: false, error: 'Booking not found.' };
           if (p.response === 'Declined' && !p.reason) return { ok: false, error: 'Please tell us why you can’t attend.' };
           b.status = p.response; b.reason = p.reason || ''; return { ok: true, status: b.status }; }
-        case 'me': return { ok: true, student: JSON.parse(JSON.stringify(student)), bookings: JSON.parse(JSON.stringify(bookings)), editable: Object.keys(student).filter(k => ['nickname', 'gender', 'nationality', 'omangPassport', 'passportExpiry', 'dateOfBirth', 'placeOfBirth', 'cellNumber', 'email', 'employerPrivate', 'highestEducation', 'firstAidCert', 'driversLicence', 'bqaNo', 'fgasaNo'].includes(k)),
+        case 'me': return { ok: true, student: JSON.parse(JSON.stringify(student)), bookings: JSON.parse(JSON.stringify(bookings)),
+          notices: [{ text: 'Transfers to Kwapa camp leave Maun airport at 13:00 on the first day of your course.', course: 'Kwapa' }],
+          readyDocs: [{ title: 'Student preparation document (Nature Guide)', url: '#', action: 'Read' }, { title: 'Map: NG 30 concession (whole area)', url: '#', action: 'Map' }, { title: 'Introduction video from our founding director', url: '#', action: 'Watch' }],
+          editable: Object.keys(student).filter(k => ['nickname', 'gender', 'nationality', 'omangPassport', 'passportExpiry', 'dateOfBirth', 'placeOfBirth', 'cellNumber', 'email', 'employerPrivate', 'highestEducation', 'firstAidCert', 'driversLicence', 'bqaNo', 'fgasaNo'].includes(k)),
           docTypes: ['Proof of payment', 'Passport / Omang copy', 'First Aid certificate', 'Drivers licence', 'Highest education certificate', 'CV', 'FGASA / BQA document', 'Other'] };
         case 'docs': return { ok: true, docs };
         case 'pocketGuide': return { ok: true, linked: true, appUrl: '', study: { points: 361, mastered: 11, practised: 328, accuracy: 85, answers: 444, lastSub: '2026-11-27',

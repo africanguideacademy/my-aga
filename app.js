@@ -171,7 +171,7 @@
     cacheMe(r);
     showMe(r, false);
     authed({ portal: 'pocketGuide' }).then(p => { state.pg = p && p.ok ? p : null; if (state.tab === 'overview') render(); });
-    authed({ portal: 'docs' }).then(d => { state.docs = d.ok ? d.docs : []; if (state.tab === 'details') render(); });
+    authed({ portal: 'docs' }).then(d => { state.docs = d.ok ? d.docs : []; if (state.tab === 'details' || (state.tab === 'overview' && activeBookings().length)) render(); });
     // notes load quietly for the open-goals count; never redraw a tab the student may be typing in
     authed({ portal: 'notes' }).then(r => { if (state.notes == null) state.notes = r && r.ok ? r.notes : null; if (state.tab === 'overview' || state.tab === 'progress') render(); });
     authed({ portal: 'materials' }).then(m => { state.materials = m && m.ok ? m : null; if (state.tab === 'overview') render(); });
@@ -195,27 +195,26 @@
     // Trainer feedback lives inside My progress; "notes" is now the student's own notes
     const openGoals = (state.notes || []).filter(n => n.kind === 'Goal' && !n.done).length;
     const tabs = [['overview', 'To do', IC.list, todoCount], ['progress', 'My progress', IC.chart], ['notes', 'My notes', IC.book, openGoals], ['details', 'My details', IC.user]];
+    const next = nextStep();
+    const hr = new Date().getHours(), hello = hr < 12 ? 'Good morning' : hr < 17 ? 'Good afternoon' : 'Good evening';
+    const cur = currentCourseLine(courses);
 
     $app.innerHTML = `
       ${DEMO ? '<div class="demo-banner">Demo mode: this is a made-up student, and nothing is saved.</div>' : ''}
-      <section class="hero">
+      <section class="hero photo">
         <div class="hero-row">${avatar}
-          <div><h1>${esc(s.firstNames)} ${esc(s.surname)}</h1>
-            <div class="sub">Student ID ${esc(s.studentId)}${s.lastUpdated ? ' · profile updated ' + esc(fmtDate(s.lastUpdated)) : ''}</div>
-            <div class="chips">${quals.map(q => `<span class="chip">${esc(q)}</span>`).join('')}</div></div>
+          <div><h1>${hello}, ${esc(s.nickname || s.firstNames.split(' ')[0])}</h1>
+            <div class="sub">${esc(s.firstNames)} ${esc(s.surname)} · Student ID ${esc(s.studentId)}${cur ? ' · ' + esc(cur) : ''}</div>
+            ${quals.length ? `<div class="chips">${quals.map(q => `<span class="chip">${esc(q)}</span>`).join('')}</div>` : ''}</div>
         </div>
-        <div class="stats">
-          <div class="stat"><b>${courses.length}</b><span>Course${courses.length === 1 ? '' : 's'} attended</span></div>
-          <div class="stat"><b>${ngPct != null ? ngPct + '%' : '—'}</b><span>Nature Guide theory</span></div>
-          <div class="stat"><b>${walk ? esc(walk) : '—'}</b><span>Walking hours</span></div>
-          <div class="stat"><b>${todoCount}</b><span>Thing${todoCount === 1 ? '' : 's'} to do</span></div>
-        </div>
+        ${next ? `<div class="next"><span class="next-chip ${next.tone}">${esc(next.status)}</span>${next.label ? `<button class="btn next-btn" data-next>${esc(next.label)}</button>` : ''}</div>` : ''}
       </section>
-      <nav class="tabs">${tabs.map(([id, label, ic, n]) => `<button class="tab${state.tab === id ? ' on' : ''}" data-tab="${id}">${label}${n ? ` <span class="n">${n}</span>` : ''}</button>`).join('')}</nav>
+      <nav class="tabs">${tabs.map(([id, label, ic, n]) => `<button class="tab${state.tab === id ? ' on' : ''}" data-tab="${id}">${ic}<span>${label}</span>${n ? ` <span class="n">${n}</span>` : ''}</button>`).join('')}</nav>
       <div id="tab-body"></div>`;
     $app.querySelectorAll('.tab').forEach(b => b.onclick = () => { state.tab = b.dataset.tab; render(); window.scrollTo({ top: 0, behavior: 'smooth' }); });
+    const nb = $app.querySelector('[data-next]'); if (nb && next) nb.onclick = () => go(next.go);
     const body = document.getElementById('tab-body');
-    if (state.tab === 'overview') { body.innerHTML = tabOverview(s, recs, courses, notes); wireBookings(body); }
+    if (state.tab === 'overview') { body.innerHTML = tabOverview(s, recs, courses, notes, { ngPct, walk }); wireBookings(body); wireHome(body); }
     if (state.tab === 'progress') body.innerHTML = tabProgress(s);
     if (state.tab === 'notes') { body.innerHTML = tabMyNotes(); wireMyNotes(body); }
     if (state.tab === 'details') { body.innerHTML = tabDetails(s); wireDetails(s); }
@@ -371,27 +370,171 @@
       ${p.exams.length ? `<h3>Exam practice</h3><ul class="pg-list">${p.exams.slice(0, 3).map(x => `<li><span>${esc(fmtDate(x.date))}</span><b>${esc(x.score || (x.correct + '/' + x.n))}</b></li>`).join('')}</ul>` : ''}
       ${p.sightings.count ? `<h3>Sightings · ${p.sightings.count} logged</h3><p class="pg-sight">${p.sightings.recent.slice(0, 6).map(x => esc(x.name)).join(' · ')}</p>` : ''}`;
   }
-  function tabOverview(s, recs, courses, notes) {
+  // ---------- home screen (To do tab): banner next step, tiles, up next, to-do, My Portal ----------
+  const todayIso = () => new Date().toISOString().slice(0, 10);
+  const addDays = (iso, n) => { const d = new Date(String(iso).slice(0, 10) + 'T00:00:00'); d.setDate(d.getDate() + n); return d.toISOString().slice(0, 10); };
+  const activeBookings = () => myBookings().filter(b => !/Released|Declined|Cancelled/.test(b.status) && (!b.endDate || b.endDate >= todayIso()));
+  function currentCourseLine(courses) {
+    const b = activeBookings()[0];
+    if (b) return `${b.courseType} · ${b.parts.map(p => p.courseCode).join(' + ')}${b.startDate ? ' · ' + fmtDate(b.startDate) + (b.endDate ? ' – ' + fmtDate(b.endDate) : '') : ''}`;
+    const c = courses[0]; return c ? `${c.type || 'Course'} · ${c.code}` : '';
+  }
+  function nextWorkbook() {
+    const w = state.workbooks; if (!w || w.locked || !w.workbooks) return null;
+    return w.workbooks.find(x => x.status === 'In progress') || w.workbooks.find(x => x.status !== 'Submitted' && x.examinable) || null;
+  }
+  // The one thing that matters now, shown in the banner
+  function nextStep() {
+    const b = activeBookings()[0];
+    if (b) {
+      if (b.status === 'Invited') return { tone: 'warn', status: 'Please confirm your place', label: 'Confirm my place', go: { scroll: 'c-bk' } };
+      if (b.status === 'Form received') return { tone: 'info', status: 'Booking received · invoice on its way', label: 'View my booking', go: { scroll: 'c-bk' } };
+      if (b.status === 'Confirmed' || b.status === 'Invoiced') return b.popOn
+        ? { tone: 'info', status: 'Proof of payment received · being checked', label: 'View my booking', go: { scroll: 'c-bk' } }
+        : { tone: 'warn', status: (b.invoiceNo ? 'Invoiced' : 'Provisional') + ' · deposit due', label: 'Upload proof of payment', go: { pop: b.bookingId } };
+      const w = nextWorkbook();
+      const due = Math.max(0, (b.invoiceTotal || 0) - (b.amountPaid || 0));
+      if (b.status === 'Deposit paid' && due > 0.004) return { tone: 'ok', status: 'Place confirmed · balance ' + money(b.invoiceCurrency, due), label: 'Upload proof of payment', go: { pop: b.bookingId } };
+      return { tone: 'ok', status: 'Place confirmed', label: w ? (w.status === 'In progress' ? 'Continue' : 'Start') + ' Workbook ' + w.chapter : 'Getting ready', go: w ? { href: '#/wb/' + w.id } : { scroll: 'c-ready' } };
+    }
+    const n = R.build(state.me.student).filter(r => r.priority === 'high').length;
+    return n ? { tone: 'warn', status: n + ' thing' + (n === 1 ? '' : 's') + ' need' + (n === 1 ? 's' : '') + ' attention', label: 'See my to-do list', go: { scroll: 'c-todo' } } : null;
+  }
+  function openPop(id) {
+    state.popBooking = id; state.tab = 'details'; state.open = state.open || {}; state.open['d-docs'] = true; render();
+    const sel = document.getElementById('doc-type'); if (sel) sel.value = 'Proof of payment';
+    const card = sel && sel.closest('.card'); if (card) card.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    toast('Choose your proof of payment file (PDF or photo).');
+  }
+  // go: { tab, open } | { scroll } | { pop } | { href }
+  function go(t) {
+    if (!t) return;
+    if (t.pop) return openPop(t.pop);
+    if (t.href) { if (/^#/.test(t.href)) location.hash = t.href; else window.open(t.href, '_blank', 'noopener'); return; }
+    if (t.tab) { state.tab = t.tab; if (t.open) { state.open = state.open || {}; state.open[t.open] = true; } render(); const el = t.open && document.querySelector(`[data-sec="${t.open}"]`); (el || document.body).scrollIntoView({ behavior: 'smooth', block: 'start' }); return; }
+    if (t.scroll) { if (state.tab !== 'overview') { state.tab = 'overview'; render(); } const el = document.getElementById(t.scroll); if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' }); }
+  }
+  // Dates from the booking: deposit reminder and release (Release.js: 10 and 14 days), "Before you arrive" (35 days), course dates
+  function upcoming() {
+    const today = todayIso(), out = [];
+    activeBookings().forEach(b => {
+      const open = /Form received|Confirmed|Invoiced/.test(b.status) && !b.popOn && !b.company && b.bookedOn;
+      if (open) {
+        const rem = b.reminderOn || addDays(b.bookedOn, 10);
+        out.push({ date: rem, text: 'Deposit reminder', tone: 'a' });
+        const rel = addDays(b.bookedOn, 14), rel2 = addDays(rem, 4);
+        out.push({ date: rel > rel2 ? rel : rel2, text: 'Place released if no deposit', tone: 'a' });
+      }
+      if (b.startDate) {
+        out.push({ date: addDays(b.startDate, -35), text: '"Before you arrive" email', tone: 'c' });
+        b.parts.forEach((p, i) => { if (p.startDate) out.push({ date: p.startDate, text: (b.parts.length > 1 ? 'Part ' + (i + 1) + ' starts' : 'Course starts') + (p.camp || b.venue ? ' · ' + (p.camp || b.venue) : ''), tone: 'b' }); });
+        if (b.endDate) out.push({ date: b.endDate, text: 'Course ends', tone: 'b' });
+      }
+    });
+    return out.filter(e => e.date >= today).sort((a, b) => a.date.localeCompare(b.date)).slice(0, 6);
+  }
+  function upNextHtml() {
+    const ev = upcoming(); if (!ev.length) return '';
+    const today = todayIso();
+    return `<div class="card full" id="c-next"><h2>${IC.cal} Up next</h2><div class="upnext">${ev.map(e => {
+      const d = new Date(e.date + 'T00:00:00'), days = Math.round((d - new Date(today + 'T00:00:00')) / 864e5);
+      return `<div class="un ${e.tone}"><div class="un-d"><b>${d.getDate()}</b><span>${d.toLocaleDateString('en-GB', { month: 'short' })}</span></div>
+        <div class="un-t"><b>${esc(e.text)}</b><span>${d.toLocaleDateString('en-GB', { weekday: 'long' })} · ${days === 0 ? 'today' : days === 1 ? 'tomorrow' : 'in ' + days + ' days'}</span></div></div>`; }).join('')}</div></div>`;
+  }
+  function tilesHtml(t) {
+    const w = state.workbooks, wbDone = w && !w.locked && w.workbooks ? w.workbooks.filter(x => x.status === 'Submitted').length : null;
+    const wbAll = w && w.workbooks ? w.workbooks.filter(x => x.examinable).length || w.workbooks.length : 13, nw = nextWorkbook();
+    const pg = state.pg && state.pg.study;
+    const tile = (cls, go, k, v, s, pct, extra) => `<button class="tile ${cls}" data-goto='${esc(JSON.stringify(go))}'${extra || ''}><span class="k">${k}</span><span class="v">${v}</span>${pct != null ? `<span class="tbar"><i style="width:${Math.max(0, Math.min(100, pct))}%"></i></span>` : ''}<span class="s">${s}</span></button>`;
+    return `<div class="tiles">
+      ${tile('t1', { tab: 'progress' }, 'Nature Guide theory', t.ngPct != null ? t.ngPct + '%' : '—', 'pass mark ' + CFG.PASS_MARK + '%', t.ngPct)}
+      ${tile('t2', { scroll: 'c-wb' }, 'Digital workbooks', w && w.locked ? '🔒' : wbDone != null ? wbDone + '/' + wbAll : '—', w && w.locked ? 'open after your deposit' : nw ? 'next: ' + esc(nw.chapter + ' ' + nw.title) : wbDone != null ? 'all submitted' : 'loading…', wbDone != null ? 100 * wbDone / wbAll : null)}
+      ${tile('t3 ph pg', { scroll: 'c-pg' }, 'Pocket Guide', pg ? esc(pg.points) : '—', pg ? 'points · ' + pg.accuracy + '% correct' : 'study app progress', null)}
+      ${tile('t4 ph walk', { tab: 'progress', open: 'walk' }, 'Walking hours', t.walk ? esc(t.walk) : '—', 'across your courses', null)}
+    </div>`;
+  }
+  function readyHtml(s) {
+    const b = activeBookings()[0]; if (!b) return '';
+    const docs = state.docs, paid = /Deposit paid|Paid in full/.test(b.status);
+    const missing = ['cellNumber', 'email', 'dateOfBirth', 'omangPassport', 'nationality'].filter(k => !s[k]).length;
+    const passport = docs ? docs.some(d => /passport|omang/i.test(d.name)) : null;
+    const row = (ok, text, go, btn) => `<li><i class="${ok ? 'y' : ok === null ? 'w' : 'n'}">${ok ? '✓' : ok === null ? '…' : '!'}</i><span>${text}</span>${!ok && go ? `<button class="lnk" data-goto='${esc(JSON.stringify(go))}'>${btn}</button>` : ''}</li>`;
+    const docsRows = (state.me.readyDocs || []).map(d => `<li><i class="d">${IC.file}</i><span>${esc(d.title)}</span><a class="lnk" href="${esc(d.url)}" target="_blank" rel="noopener">${esc(d.action || 'Open')}</a></li>`).join('');
+    return `<div class="side-card" id="c-ready"><h3>Getting ready</h3><ul class="ready">
+      ${row(!missing, 'Personal details' + (missing ? ` (${missing} missing)` : ''), { tab: 'details', open: 'd-personal' }, 'Complete')}
+      ${row(!!s.photoUrl, 'Profile photo', { tab: 'details', open: 'd-photo' }, 'Upload')}
+      ${row(passport, 'Passport / Omang copy', { tab: 'details', open: 'd-docs' }, 'Upload')}
+      ${row(paid || (b.popOn ? null : false), paid ? 'Deposit received' : b.popOn ? 'Proof of payment being checked' : 'Deposit and proof of payment', { pop: b.bookingId }, 'Upload')}
+      ${docsRows}</ul></div>`;
+  }
+  function portalHtml() {
+    const b = activeBookings()[0], open = unlocked(), pgUrl = CFG.POCKET_GUIDE;
+    const needPop = b && (/Confirmed|Invoiced/.test(b.status) && !b.popOn || (b.status === 'Deposit paid' && (b.invoiceTotal || 0) - (b.amountPaid || 0) > 0.004));
+    const icon = (svg, label, go) => `<button class="pico" data-goto='${esc(JSON.stringify(go))}'>${svg}<span>${label}</span></button>`;
+    const P = {
+      pen: '<svg viewBox="0 0 24 24"><path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg>',
+      eye: '<svg viewBox="0 0 24 24"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>',
+      clock: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>',
+      award: '<svg viewBox="0 0 24 24"><circle cx="12" cy="9" r="5"/><path d="M8.5 13.5 7 21l5-3 5 3-1.5-7.5"/></svg>'
+    };
+    return `<aside class="portal">
+      <h3>My Portal</h3>
+      ${needPop ? `<button class="btn btn-primary btn-block" data-goto='${esc(JSON.stringify({ pop: b.bookingId }))}'>Upload proof of payment</button>` : ''}
+      ${b && b.invoiceUrl ? `<a class="btn btn-block" href="${esc(b.invoiceUrl)}" target="_blank" rel="noopener">View invoice (PDF)</a>` : ''}
+      <div class="picons">
+        ${icon(P.pen, 'Workbooks', { scroll: 'c-wb' })}
+        ${icon(IC.file, 'Materials', { scroll: 'c-mat' })}
+        ${icon(P.eye, 'Pocket Guide', open ? { href: pgUrl } : { scroll: 'c-pg' })}
+        ${icon(P.clock, 'Exam practice', open ? { href: pgUrl + '#/exam' } : { scroll: 'c-pg' })}
+        ${icon(IC.chart, 'My results', { tab: 'progress' })}
+        ${icon(IC.book, 'Notes & goals', { tab: 'notes' })}
+        ${icon(IC.file, 'Documents', { tab: 'details', open: 'd-docs' })}
+        ${icon(P.award, 'Certificates', { tab: 'details', open: 'd-reg' })}
+      </div>
+      ${readyHtml(state.me.student)}
+      <p class="help">Questions? <b>reservations@guidetrainingcourses.com</b></p>
+    </aside>`;
+  }
+  function todoHtml(recs) {
+    const groups = { high: 'Needs attention', medium: 'Coming up', low: 'Done well' };
+    const counts = {}; Object.keys(groups).forEach(k => { counts[k] = recs.filter(r => r.priority === k).length; });
+    if (!state.todoTab || !counts[state.todoTab]) state.todoTab = Object.keys(groups).find(k => counts[k]) || 'high';
+    const list = recs.filter(r => r.priority === state.todoTab);
+    return `<div class="card full" id="c-todo"><h2>${IC.list} Your to-do list</h2>
+      <p class="hint">Made from your latest results, trainer scores and profile.</p>
+      ${recs.length ? `<div class="todo-tabs">${Object.keys(groups).map(k => `<button class="tt ${k}${state.todoTab === k ? ' on' : ''}" data-tt="${k}"${counts[k] ? '' : ' disabled'}>${groups[k]} <span>${counts[k]}</span></button>`).join('')}</div>` : ''}
+      ${recList(list)}</div>`;
+  }
+  function notices() {
+    return (state.me.notices || []).map(n => `<div class="notice">${IC.alert}<div>${n.course && !/^all$/i.test(n.course) ? `<b>${esc(n.course)}:</b> ` : ''}${esc(n.text)}</div></div>`).join('');
+  }
+  function wireHome(root) {
+    root.querySelectorAll('[data-goto]').forEach(b => b.onclick = () => { try { go(JSON.parse(b.dataset.goto)); } catch (e) { } });
+    root.querySelectorAll('[data-tt]').forEach(b => b.onclick = () => { state.todoTab = b.dataset.tt; state.showAll = false; render(); const el = document.getElementById('c-todo'); if (el) el.scrollIntoView({ block: 'nearest' }); });
+  }
+  function tabOverview(s, recs, courses, notes, t) {
     const latestNote = notes[0];
     const wbs = state.workbooks, wbCard = wbs && window.MyAgaWorkbook ? window.MyAgaWorkbook.card(wbs.workbooks, wbs.locked, wbs.message) : '';
-    return `<div class="grid">${bookingCards()}${wbCard}${materialsCard()}
-      <div class="card full"><h2>${IC.list} Your to-do list</h2>
-        <p class="hint">Made from your latest results, trainer scores and profile. Red first, then orange; green means well done.</p>
-        ${recList(recs)}</div>
+    return `<div class="home"><div class="home-main">${notices()}${tilesHtml(t)}<div class="grid">
+      <div class="full" id="c-bk">${bookingCards()}</div>
+      ${upNextHtml()}
+      ${todoHtml(recs)}
       <div class="card"><h2>${IC.cal} Your courses</h2>
         ${courses.length ? '<ul class="courses">' + courses.map(c => `<li class="course"><div class="ic">${c.type === 'Trails Guide' ? 'TG' : 'NG'}</div>
           <div><b>${esc(c.type || 'Course')} · ${esc(c.code)}</b><span>${esc(fmtDate(c.startDate))}${c.endDate ? ' – ' + esc(fmtDate(c.endDate)) : ''}${c.venue ? ' · ' + esc(c.venue) : ''}${c.trainer ? ' · ' + esc(c.trainer) : ''}</span></div></li>`).join('') + '</ul>'
           : '<p class="hint">No courses recorded yet.</p>'}</div>
       <div class="card"><h2>${IC.chat} Latest from your trainer</h2>
         ${latestNote ? noteHtml(latestNote, true) + `<div class="form-actions"><button class="btn" data-go="progress">${notes.length > 1 ? 'See all ' + notes.length + ' notes in My progress' : 'See My progress'}</button></div>` : '<p class="hint">No trainer notes yet.</p>'}</div>
-      ${unlocked() ? `<div class="card full"><h2>${IC.book} Pocket Guide</h2>
+      <div class="full" id="c-wb">${wbCard}</div>
+      <div class="full" id="c-mat">${materialsCard()}</div>
+      ${unlocked() ? `<div class="card full" id="c-pg"><h2>${IC.book} Pocket Guide</h2>
         ${pgProgress()}
         <div class="form-actions" style="margin-top:0">
           <a class="btn btn-primary" href="${esc(CFG.POCKET_GUIDE)}" target="_blank" rel="noopener">Open Pocket Guide</a>
           <a class="btn" href="${esc(CFG.POCKET_GUIDE)}#/exam" target="_blank" rel="noopener">Exam practice</a>
           <a class="btn" href="${esc(CFG.POCKET_GUIDE)}#/weak" target="_blank" rel="noopener">My weak spots</a></div></div>`
-        : `<div class="card full"><h2>${IC.book} Study tools 🔒</h2><p class="hint" style="margin:0">The Pocket Guide, quizzes and exam practice open here once your deposit has been received.</p></div>`}
-    </div>`;
+        : `<div class="card full" id="c-pg"><h2>${IC.book} Study tools 🔒</h2><p class="hint" style="margin:0">The Pocket Guide, quizzes and exam practice open here once your deposit has been received.</p></div>`}
+    </div></div>${portalHtml()}</div>`;
   }
 
   function bars(rows, opts) {
