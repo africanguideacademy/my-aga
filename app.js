@@ -46,7 +46,7 @@
     const key = keep.get('myaga_device'); if (!key) return false;
     const r = await api(Object.assign({ portal: 'resume', deviceToken: key }, withMe ? { withMe: true } : {}));
     if (r && r.ok) { state.token = r.token; store.set('myaga_token', r.token); return r; }
-    if (r && r.error && !/reach the Academy/.test(r.error)) { keep.set('myaga_device', null); keep.set(CACHE_KEY, null); }
+    if (r && r.error && !/reach the Academy/.test(r.error)) { keep.set('myaga_device', null); keep.set(CACHE_KEY, null); keep.set('myaga_home', null); }
     return false;
   }
   // A remembered phone keeps a copy of the student's last page, so My AGA opens at once and refreshes behind it.
@@ -54,8 +54,14 @@
   const CACHE_KEY = 'myaga_cache';
   const cacheMe = me => { if (keep.get('myaga_device') && me && me.ok) { try { keep.set(CACHE_KEY, JSON.stringify({ at: Date.now(), me })); } catch (e) { } } };
   const cachedMe = () => { try { const c = JSON.parse(keep.get(CACHE_KEY) || 'null'); return c && c.me && c.me.student ? c : null; } catch (e) { return null; } };
+  // First load: grey placeholders in the shape of the page (banner, tiles, cards, My Portal) fill in as data arrives
   function spinner() {
-    $app.innerHTML = '<div class="loading"><div class="spinner"></div><p class="slow-note" id="slow-note" hidden>Connecting to the Academy… this can take up to a minute at busy times.</p></div>';
+    const card = n => `<div class="sk-card">${'<span class="sk sk-line"></span>'.repeat(n)}</div>`;
+    $app.innerHTML = `<div class="sk-page" aria-busy="true" aria-label="Loading your page">
+      <div class="sk-hero"><span class="sk sk-av"></span><div><span class="sk sk-h1"></span><span class="sk sk-line w60"></span><span class="sk sk-btn"></span></div></div>
+      <div class="home"><div class="home-main"><div class="tiles">${'<span class="sk sk-tile"></span>'.repeat(4)}</div>${card(4)}${card(3)}${card(5)}</div>
+        <aside class="portal"><span class="sk sk-line w60"></span><div class="picons">${'<span class="sk sk-ico"></span>'.repeat(8)}</div>${card(4)}</aside></div>
+      <p class="slow-note" id="slow-note" hidden>Connecting to the Academy… this can take up to a minute at busy times.</p></div>`;
     setTimeout(() => { const n = document.getElementById('slow-note'); if (n) n.hidden = false; }, 6000);
   }
   async function authed(payload) {
@@ -159,7 +165,7 @@
 
   function logout(expired) {
     if (state.token && !expired) api({ portal: 'logout', token: state.token, deviceToken: keep.get('myaga_device') || '' });
-    if (!expired) { keep.set('myaga_device', null); keep.set(CACHE_KEY, null); }   // logging out forgets this device and its saved page
+    if (!expired) { keep.set('myaga_device', null); keep.set(CACHE_KEY, null); keep.set(HOME_KEY, null); }   // logging out forgets this device and its saved page
     state.token = ''; state.me = null; state.docs = null; store.set('myaga_token', '');
     viewLogin(expired ? 'Your session has ended. Please log in again.' : '');
   }
@@ -181,12 +187,24 @@
     if (r.mustChangePin) return viewChangePin(true);
     cacheMe(r);
     showMe(r, false);
-    authed({ portal: 'pocketGuide' }).then(p => { state.pg = p && p.ok ? p : null; if (state.tab === 'overview') render(); });
-    authed({ portal: 'docs' }).then(d => { state.docs = d.ok ? d.docs : []; if (state.tab === 'details' || (state.tab === 'overview' && activeBookings().length)) render(); });
-    // notes load quietly for the open-goals count; never redraw a tab the student may be typing in
-    authed({ portal: 'notes' }).then(r => { if (state.notes == null) state.notes = r && r.ok ? r.notes : null; if (state.tab === 'overview' || state.tab === 'progress') render(); });
-    authed({ portal: 'materials' }).then(m => { state.materials = m && m.ok ? m : null; if (state.tab === 'overview') render(); });
-    authed({ portal: 'workbooks' }).then(w => { state.workbooks = w && w.ok ? w : null; if (state.tab === 'overview') render(); });
+    loadHome();
+  }
+  // Phase 2: documents, notes, materials, workbooks and Pocket Guide in ONE request (saved on remembered phones)
+  const HOME_KEY = 'myaga_home';
+  function applyHome(h, fromCache) {
+    if (!h) return;
+    if (h.pocketGuide) state.pg = h.pocketGuide.ok ? h.pocketGuide : null;
+    if (h.docs) state.docs = h.docs.ok ? h.docs.docs : (state.docs || []);
+    if (h.notes && (state.notes == null || fromCache)) state.notes = h.notes.ok ? h.notes.notes : null;   // never replace notes the student is editing
+    if (h.materials) state.materials = h.materials.ok ? h.materials : null;
+    if (h.workbooks) state.workbooks = h.workbooks.ok ? h.workbooks : null;
+  }
+  async function loadHome() {
+    const h = await authed({ portal: 'home' });
+    if (!h || !h.ok) return;
+    if (keep.get('myaga_device')) { try { keep.set(HOME_KEY, JSON.stringify(h)); } catch (e) { } }
+    applyHome(h);
+    if (state.me && state.tab !== 'notes' && !location.hash.startsWith('#/wb')) render();
   }
 
   // ---------- main view ----------
@@ -900,7 +918,7 @@
     if (state.token) return load();
     // remembered phone: show the last saved page straight away, then refresh it in one call
     const c = keep.get('myaga_device') ? cachedMe() : null;
-    if (c) showMe(c.me, true); else spinner();
+    if (c) { try { applyHome(JSON.parse(keep.get(HOME_KEY) || 'null'), true); } catch (e) { } showMe(c.me, true); } else spinner();
     resume(true).then(r => {
       if (r) return load(r.me || null);
       if (c && keep.get('myaga_device')) { toast('Could not reach the Academy. Showing what was saved on this phone.', true); return; }

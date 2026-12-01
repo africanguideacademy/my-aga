@@ -66,6 +66,7 @@
     // (kept in this object, not in the page code, so nothing real is published here)
     async call(p) {
       await wait(350);
+      if (p.portal === 'home') { const c = x => window.MyAgaDemo.call({ portal: x }); const [docs, notes, materials, workbooks, pocketGuide] = await Promise.all(['docs', 'notes', 'materials', 'workbooks', 'pocketGuide'].map(c)); return { ok: true, docs, notes, materials, workbooks, pocketGuide }; }
       if (p.portal === 'notes') return { ok: true, notes: JSON.parse(JSON.stringify(notes)) };
       if (p.portal === 'noteSave') {
         const n = p.note || {}, now = new Date().toISOString();

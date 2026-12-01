@@ -568,3 +568,24 @@ button, input, select { font-family: inherit; }
   .tile { min-height: 104px; padding: 12px; }
   .tile .v { font-size: 26px; }
 }
+
+/* ===== Loading placeholders (first visit): the page's shape in grey, shimmering ===== */
+.sk { display: block; border-radius: 10px; background: linear-gradient(90deg, #e9e3da 25%, #f5f1eb 50%, #e9e3da 75%); background-size: 200% 100%; animation: sk-shine 1.3s linear infinite; }
+@keyframes sk-shine { to { background-position: -200% 0; } }
+@media (prefers-reduced-motion: reduce) { .sk { animation: none; } }
+.sk-page { padding-bottom: 20px; }
+.sk-hero { margin-top: 16px; border-radius: 20px; padding: 28px; background: #4a1c12; display: flex; gap: 20px; align-items: center; }
+.sk-hero .sk { background: linear-gradient(90deg, rgba(255,255,255,.14) 25%, rgba(255,255,255,.24) 50%, rgba(255,255,255,.14) 75%); background-size: 200% 100%; }
+.sk-hero > div { flex: 1; display: grid; gap: 10px; }
+.sk-av { width: 84px; height: 84px; border-radius: 50%; flex: none; }
+.sk-h1 { height: 28px; width: 55%; }
+.sk-btn { height: 34px; width: 180px; border-radius: 999px; margin-top: 6px; }
+.sk-line { height: 12px; width: 100%; }
+.sk-line.w60, .sk-hero .w60 { width: 60%; }
+.sk-tile { height: 118px; border-radius: 16px; }
+.sk-card { background: #fff; border-radius: 16px; padding: 18px; display: grid; gap: 12px; }
+.sk-card .sk-line:first-child { width: 40%; height: 16px; }
+.sk-card .sk-line:last-child { width: 75%; }
+.sk-ico { height: 62px; border-radius: 12px; }
+.sk-page .slow-note { margin-top: 18px; }
+@media (max-width: 640px) { .sk-hero { padding: 20px 16px; } .sk-av { width: 60px; height: 60px; } .sk-tile { height: 100px; } }
