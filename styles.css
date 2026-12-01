@@ -484,7 +484,8 @@ button, input, select { font-family: inherit; }
 .next-btn:hover { background: #fbecd2; border-color: #fbecd2; }
 .tab svg { width: 16px; height: 16px; flex: none; }
 .home { display: grid; grid-template-columns: minmax(0, 1fr) 280px; gap: 18px; align-items: start; margin: 14px 0 26px; }
-.home-main { min-width: 0; display: grid; gap: 14px; }
+.home-main { min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
+.home-main > *, .home .grid > * { min-width: 0; }
 .home-main > .grid { margin: 0; }
 .home .grid > .full:empty { display: none; }
 .notice { display: flex; gap: 10px; align-items: flex-start; background: #fff6e8; border: 1px solid #f2d3a6; color: #6b3d0c; border-radius: 12px; padding: 10px 14px; font-size: 13.5px; }
