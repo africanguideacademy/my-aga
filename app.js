@@ -30,6 +30,17 @@
     } catch (e) { return { ok: false, error: 'Could not reach the Academy system. Check your internet connection and try again.' }; }
   }
   // A remembered device gets a fresh session when the old one runs out
+  // Banner photo: AGA chooses it in Student Profiles (Pocket Guide photos → Topic pictures → "My AGA page banner").
+  // Read from the Pocket Guide's public photo list; remembered on this device; the built-in zebra photo otherwise.
+  const PG_GALLERY = 'https://script.google.com/macros/s/AKfycbyJ3sijfiw4uparWC1Di-WnlNS7rl7-HzI6ACw2VhGJPtrzCqvwa4MiM8Wuf1iqcrWgZw/exec?action=gallery';
+  const bannerUrl = v => !v ? '' : /^media\//.test(v) ? CFG.POCKET_GUIDE + v : 'https://drive.google.com/thumbnail?id=' + encodeURIComponent(v) + '&sz=w1600';
+  state.banner = keep.get('myaga_banner');
+  fetch(PG_GALLERY).then(r => r.json()).then(j => {
+    const v = bannerUrl(j && j.banners && j.banners.myaga);
+    if (v === state.banner) return;
+    state.banner = v; keep.set('myaga_banner', v);
+    const h = document.querySelector('.hero.photo'); if (h) h.style.setProperty('--hero-img', v ? `url("${v}")` : '');
+  }).catch(() => { });
   // withMe: the server sends the profile back in the same call (one round trip when the page opens)
   async function resume(withMe) {
     const key = keep.get('myaga_device'); if (!key) return false;
@@ -201,7 +212,7 @@
 
     $app.innerHTML = `
       ${DEMO ? '<div class="demo-banner">Demo mode: this is a made-up student, and nothing is saved.</div>' : ''}
-      <section class="hero photo">
+      <section class="hero photo"${state.banner ? ` style="--hero-img:url('${esc(state.banner)}')"` : ''}>
         <div class="hero-row">${avatar}
           <div><h1>${hello}, ${esc(s.nickname || s.firstNames.split(' ')[0])}</h1>
             <div class="sub">${esc(s.firstNames)} ${esc(s.surname)} · Student ID ${esc(s.studentId)}${cur ? ' · ' + esc(cur) : ''}</div>

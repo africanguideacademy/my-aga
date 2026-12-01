@@ -471,7 +471,7 @@ button, input, select { font-family: inherit; }
 
 /* ===== New home layout (2026-12): photo banner, tiles, My Portal column, bottom tabs on phones ===== */
 .hero.photo { background-color: var(--brand-dk); padding: 30px 28px 26px;
-  background-image: linear-gradient(90deg, rgba(30,8,3,.86) 0%, rgba(30,8,3,.55) 55%, rgba(30,8,3,.25) 100%), url("brand/banner.jpg");
+  background-image: linear-gradient(90deg, rgba(30,8,3,.86) 0%, rgba(30,8,3,.55) 55%, rgba(30,8,3,.25) 100%), var(--hero-img, url("brand/banner-zebra.jpg"));
   background-size: cover; background-position: center 40%; }
 .hero.photo::before { display: none; }
 .hero.photo h1 { font-family: Georgia, "Times New Roman", serif; font-weight: 700; letter-spacing: 0; }
@@ -504,7 +504,7 @@ button, input, select { font-family: inherit; }
 .tile.ph { background-size: cover; background-position: center; background-color: #3d0f07; }
 .tile.ph::before { content: ""; position: absolute; inset: 0; background: linear-gradient(180deg, rgba(20,8,4,.2), rgba(20,8,4,.82)); }
 .tile.pg { background-image: url("brand/tile-pg.jpg"); }
-.tile.walk { background-image: url("brand/tile-walk.jpg"); }
+.tile.walk { background-image: url("brand/tile-lechwe.jpg"); }
 @media (prefers-reduced-motion: reduce) { .tile { transition: none; } .tile:hover { transform: none; } }
 .upnext { display: flex; gap: 10px; overflow-x: auto; padding-bottom: 4px; scroll-snap-type: x proximity; }
 .un { flex: 0 0 auto; min-width: 190px; display: flex; gap: 10px; align-items: center; padding: 10px 12px; border-radius: 12px; border: 1px solid var(--line); background: #fff; scroll-snap-align: start; }
